@@ -15,8 +15,12 @@ const LOOPBACK_PROXY = {
   all: { url: "http://127.0.0.1:1", noProxy: "localhost,127.0.0.1,::1" },
 };
 
+// The plugin adds `Origin: <the window's address>`. On Windows that is http://tauri.localhost, which
+// Ollama does not allow: it answers 403. An empty Origin removes the header (Cargo feature
+// "unsafe-headers" of tauri-plugin-http).
 function loopbackInit(init = {}) {
-  return isTauri() ? { ...init, proxy: LOOPBACK_PROXY } : init;
+  if (!isTauri()) return init;
+  return { ...init, headers: { ...init.headers, Origin: "" }, proxy: LOOPBACK_PROXY };
 }
 
 async function getFetch() {
