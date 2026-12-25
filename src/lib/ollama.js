@@ -3,9 +3,21 @@
 // in the browser (vite dev) we fall back to window.fetch, which Ollama's
 // default localhost origins allow.
 
-const BASE = "http://localhost:11434";
+const CANDIDATE_BASES = ["http://127.0.0.1:11434", "http://localhost:11434"];
+let BASE = CANDIDATE_BASES[0];
 
 const isTauri = () => typeof window !== "undefined" && !!window.__TAURI_INTERNALS__;
+
+// Bypass OS system proxies for local loopback requests. tauri-plugin-http does not
+// expose reqwest::ClientBuilder::no_proxy(), but setting a proxy disables reqwest's
+// auto_sys_proxy and noProxy exempts loopback hosts so requests connect directly.
+const LOOPBACK_PROXY = {
+  all: { url: "http://127.0.0.1:1", noProxy: "localhost,127.0.0.1,::1" },
+};
+
+function loopbackInit(init = {}) {
+  return isTauri() ? { ...init, proxy: LOOPBACK_PROXY } : init;
+}
 
 async function getFetch() {
   if (isTauri()) {
@@ -16,30 +28,39 @@ async function getFetch() {
 }
 
 export async function ollamaHealth() {
-  try {
-    const f = await getFetch();
-    const res = await f(`${BASE}/api/tags`, { signal: AbortSignal.timeout(2500) });
-    if (!res.ok) return { running: false, models: [] };
-    const data = await res.json();
-    const models = (data.models || [])
-      .map((m) => m.name)
-      .filter((n) => !n.includes("embed"));
-    return { running: true, models };
-  } catch {
-    return { running: false, models: [] };
+  const f = await getFetch();
+  const bases = [BASE, ...CANDIDATE_BASES.filter((b) => b !== BASE)];
+  for (const base of bases) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await f(`${base}/api/tags`, loopbackInit({ signal: controller.signal }));
+      if (!res.ok) continue;
+      const data = await res.json();
+      BASE = base;
+      const models = (data.models || [])
+        .map((m) => m.name)
+        .filter((n) => !n.includes("embed"));
+      return { running: true, models };
+    } catch {
+      // Try the next loopback address before reporting Ollama offline.
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return { running: false, models: [] };
 }
 
 // Streams { content } chunks. messages: [{role, content, images?}]
 export async function* streamChat({ model, messages, signal }) {
   const f = await getFetch();
-  const res = await f(`${BASE}/api/chat`, {
+  const res = await f(`${BASE}/api/chat`, loopbackInit({
     method: "POST",
     headers: { "Content-Type": "application/json" },
     // 16k context so grounding excerpts + history fit (Ollama's default 4k truncates).
     body: JSON.stringify({ model, messages, stream: true, options: { num_ctx: 16384 } }),
     signal,
-  });
+  }));
   if (!res.ok) {
     let msg = `Ollama error (${res.status})`;
     try {
@@ -105,20 +126,26 @@ export function cleanQuery(raw, userText) {
 
 export async function generateQuery({ model, userText, lastAssistant }) {
   const f = await getFetch();
-  const res = await f(`${BASE}/api/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      stream: false,
-      options: { temperature: 0.2, num_predict: 48 },
-      messages: queryMessages({ userText, lastAssistant }),
-    }),
-    signal: AbortSignal.timeout(30000),
-  });
-  if (!res.ok) throw new Error(`query generation failed (${res.status})`);
-  const data = await res.json();
-  return cleanQuery(data.message?.content, userText);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await f(`${BASE}/api/chat`, loopbackInit({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        options: { temperature: 0.2, num_predict: 48 },
+        messages: queryMessages({ userText, lastAssistant }),
+      }),
+      signal: controller.signal,
+    }));
+    if (!res.ok) throw new Error(`query generation failed (${res.status})`);
+    const data = await res.json();
+    return cleanQuery(data.message?.content, userText);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function systemPrompt({ studyMode }) {
