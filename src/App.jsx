@@ -15,6 +15,7 @@ import { ollamaHealth, streamChat, systemPrompt, generateQuery } from "./lib/oll
 import { publikProvider, streamPublikChat, publikGenerateQuery, PUBLIK_MODEL } from "./lib/publik.js";
 import { webSearch as ddgSearch, searchContextMessage, readTopPages, pagesContextMessage } from "./lib/search.js";
 import { isMacPlatform } from "./lib/platform.js";
+import { visit } from "./lib/report.js";
 
 const isTauri = () => typeof window !== "undefined" && !!window.__TAURI_INTERNALS__;
 
@@ -215,6 +216,7 @@ export default function App() {
     } catch (err) {
       if (err.name !== "AbortError") {
         const msg = `⚠️ ${err.message || (usePublik ? "Something went wrong talking to publik." : "Something went wrong talking to Ollama.")}`;
+        globalThis.PublikReport.note(msg);
         patchChat(chatId, (c) => ({
           ...c,
           messages: c.messages.map((m) =>
@@ -437,6 +439,15 @@ export default function App() {
     onToast: showToast,
   };
 
+  // "Report a Bug": the button stands directly left of the tree.
+  const treeButton = useRef(null);
+  useEffect(() => globalThis.PublikReport.mount({ before: treeButton.current }), []);
+  const page = settingsOpen ? "settings" : searchOpen ? "search" : drawerOpen ? "impact"
+    : view === "projects" ? "projects" : activeChat?.messages.length ? "chat" : "new-chat";
+  useEffect(() => visit(page), [page]);
+  const setupText = setupProblem?.text;
+  useEffect(() => { if (setupText) globalThis.PublikReport.note(setupText); }, [setupText]);
+
   return (
     <div className="app">
       <Sidebar
@@ -462,7 +473,7 @@ export default function App() {
 
       <main className="main">
         <div className="topbar drag-region" data-tauri-drag-region>
-          <button className="tree-btn" title="Your impact" onClick={() => setDrawerOpen(true)}>
+          <button ref={treeButton} className="tree-btn" title="Your impact" onClick={() => setDrawerOpen(true)}>
             🌲
           </button>
         </div>

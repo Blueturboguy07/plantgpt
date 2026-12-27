@@ -7,5 +7,6 @@ import "@fontsource/shadows-into-light/400.css";
 import "katex/dist/katex.min.css";
 import "./styles.css";
 import App from "./App.jsx";
+import { startReport } from "./lib/report.js";
 
-createRoot(document.getElementById("root")).render(<App />);
+if (!startReport()) createRoot(document.getElementById("root")).render(<App />);
