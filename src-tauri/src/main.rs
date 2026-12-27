@@ -2,7 +2,10 @@
 
 mod publik;
 mod publik_chat;
+#[cfg(target_os = "macos")]
+mod publik_dock;
 mod publik_gate;
+mod publik_report;
 mod updates;
 
 /// The menu item that runs `updates::check_now` (macOS app menu).
@@ -26,6 +29,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(publik_chat::Chats::default())
+        .on_window_event(publik_report::window_event)
         .setup(move |app| {
             if let Some(mode) = update_self_test {
                 updates::run_self_test(app.handle(), mode);
@@ -38,6 +42,7 @@ fn main() {
             // tauri.conf.json starts hidden, and the gate thread shows it once the
             // person is signed in. Usage counting (app_opened, active_session)
             // starts there too, with the install key.
+            publik_report::setup(app.handle())?;
             publik_gate::run(app.handle().clone());
             Ok(())
         })
@@ -46,6 +51,10 @@ fn main() {
             publik_chat::publik_set_choice,
             publik_chat::publik_chat,
             publik_chat::publik_chat_stop,
+            publik_report::publik_report,
+            publik_report::publik_report_info,
+            publik_report::publik_report_asked,
+            publik_report::publik_report_done,
         ])
         .run(tauri::generate_context!())
         .expect("error while running PlantGPT");
