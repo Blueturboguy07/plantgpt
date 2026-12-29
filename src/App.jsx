@@ -445,6 +445,10 @@ export default function App() {
   const page = settingsOpen ? "settings" : searchOpen ? "search" : drawerOpen ? "impact"
     : view === "projects" ? "projects" : activeChat?.messages.length ? "chat" : "new-chat";
   useEffect(() => visit(page), [page]);
+  // The one-time step about that button. The panels of this app are not marked as dialogs, so they are named here.
+  const quiet = useRef(false);
+  quiet.current = !streaming && !searching && !settingsOpen && !searchOpen && !drawerOpen;
+  useEffect(() => globalThis.PublikReport.step({ ready: () => quiet.current }), []);
   const setupText = setupProblem?.text;
   useEffect(() => { if (setupText) globalThis.PublikReport.note(setupText); }, [setupText]);
 
